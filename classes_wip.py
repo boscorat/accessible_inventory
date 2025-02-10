@@ -1,4 +1,6 @@
-from sql import insert_item, select_item
+import sqlite3
+from sql_inventory import *
+import logging
 import uuid
 from inflex import Noun
 
@@ -11,6 +13,14 @@ class MasterGKError(Exception):
     pass
 
 
+class InventoryRemoveZeroError(Exception):
+    pass
+
+
+class InventoryRemoveExcessiveError(Exception):
+    pass
+
+
 class Bcolors:
     HEAD = "\033[95m"
     OK = "\033[92m"
@@ -20,14 +30,33 @@ class Bcolors:
 
 
 class Master:
-    """class that can be used as a parent for both items and locations"""
+    """
+    A base class that can be used as a parent for both items and locations.
+
+    Attributes:
+        description (str): The description of the item or location.
+        noun (str): The noun part of the description.
+        adjectives (list[str]): The adjectives part of the description.
+        key (str): A unique key generated from the adjectives and noun.
+        plural (str): The plural form of the description.
+        singular (str): The singular form of the description.
+        plural_caps (str): The capitalized plural form of the description.
+        singular_caps (str): The capitalized singular form of the description.
+        plural_title (str): The title-cased plural form of the description.
+        singular_title (str): The title-cased singular form of the description.
+        id (UUID): A unique identifier for the item or location.
+
+    Methods:
+        get_key(adjectives, noun) -> str: Generates a unique key from adjectives and noun.
+        get_part_of_speech(description, speech_part) -> str | list[str]: Extracts the noun or adjectives from the description.
+    """
 
     def __init__(
         self,
         description: str = None,
     ):
         self.description = (
-            description.lower()
+            description.lower() if description else ""
         )  # ensures consistency by lowering case of description
         self.noun: str = Master.get_part_of_speech(self.description, speech_part="noun")
         self.adjectives: list[str] = Master.get_part_of_speech(
@@ -38,11 +67,11 @@ class Master:
         self.singular = (
             " ".join(self.adjectives) + " " + Noun(self.noun).singular().strip()
         )
-        self.pluralCaps = self.plural.capitalize()
-        self.singularCaps = self.singular.capitalize()
-        self.pluralTitle = self.plural.title()
-        self.singularTitle = self.singular.title()
-        self.guid = uuid.uuid4()
+        self.plural_caps = self.plural.capitalize()
+        self.singular_caps = self.singular.capitalize()
+        self.plural_title = self.plural.title()
+        self.singular_title = self.singular.title()
+        self.id = uuid.uuid4()
 
     @classmethod
     def get_key(cls, adjectives, noun) -> str:
@@ -56,10 +85,12 @@ class Master:
             raise MasterGKError("Master get_key error")
 
     @classmethod
-    def get_part_of_speech(cls, description, speech_part) -> dict:
+    def get_part_of_speech(cls, description, speech_part) -> str | list[str]:
         words = description.split(" ")
         words_length = len(words)
         excludes = ("a", "the", "my", "an")
+        if words_length == 0:
+            raise MasterGPOSError("Description is empty")
         noun = words[words_length - 1]
         if speech_part == "noun":
             return Noun(noun).singular()
@@ -74,41 +105,350 @@ class Master:
 
 
 class Item(Master):
+    def __init__(self, description: str):
+        """
+        Initialize an Item instance. If the item does not exist in the database,
+        it creates a new entry. If it exists, it updates the entry if necessary.
+        """
+        super().__init__(description)
+        if not self.exists:  # if item does not exist, create a new entry
+            self.create_new()
+        else:  # if item exists, update the entry if necessary
+            self.id = self._get_item_id()  # get the item ID from the database
+            db_description = (
+                self._get_db_description()
+            )  # get the item description from the database
+            if (
+                self.singular != db_description
+            ):  # if the item description does not match the database description, update the database entry
+                self.update_existing()
+            else:
+                logging.info("Item exists and matches")
+
+    def __str__(self):
+        return f"{self.singular_title} (total inventory: {self.item_inventory})"
 
     @property
-    def exists(self):
-        results = select_item(self.key)
-        if results:
-            return True
+    def exists(self) -> bool:
+        """
+        Check if the item exists in the database.
+        """
+        result = select_item(item_key=self.key, fields="item_id")
+        return bool(result)
+
+    @property
+    def item_inventory(self) -> bool:
+        """
+        Total inventory for an item.
+        """
+        result = select_inventory(item_id=self.id, fields="quantity")
+        if result:
+            return sum(result[0])
         else:
-            return False
+            return 0
+
+    def create_new(self):
+        """
+        Create a new item in the database.
+        """
+        if not self.exists:
+            try:
+                insert_item(
+                    item_id=self.id,
+                    item_key=self.key,
+                    noun=self.noun,
+                    adjectives=" ".join(self.adjectives),
+                    description_singular=self.singular,
+                    description_plural=self.plural,
+                )
+                logging.info("Item created successfully")
+            except sqlite3.Error as e:
+                logging.error(f"Error creating item: {e}")
+        else:
+            logging.info("Item already exists")
+
+    def update_existing(self):
+        """
+        Update an existing item in the database.
+        """
+        if self.exists:
+            try:
+                update_item(
+                    item_key=self.key,
+                    adjectives=" ".join(self.adjectives),
+                    description_singular=self.singular,
+                    description_plural=self.plural,
+                )
+                logging.info("Item updated successfully")
+            except sqlite3.Error as e:
+                logging.error(f"Error updating item: {e}")
+        else:
+            logging.info("Item does not exist")
+
+    def select_existing(self):
+        """
+        Select an existing item from the database.
+        """
+        if self.exists:
+            try:
+                item_sql_row = select_item(item_key=self.key)
+                logging.info("Item selected successfully")
+                return item_sql_row
+            except sqlite3.Error as e:
+                logging.error(f"Error selecting item: {e}")
+        else:
+            logging.info("Item does not exist")
+
+    def delete_existing(self):
+        """
+        Delete an existing item from the database.
+        """
+        if self.exists:
+            try:
+                delete_item(item_key=self.key)
+                logging.info("Item deleted successfully")
+            except sqlite3.Error as e:
+                logging.error(f"Error deleting item: {e}")
+        else:
+            logging.info("Item does not exist")
+
+    def _get_item_id(self) -> str:
+        """
+        Retrieve the item ID from the database.
+        """
+        return select_item(item_key=self.key, fields="item_id")[0]
+
+    def _get_db_description(self) -> str:
+        """
+        Retrieve the item description from the database.
+        """
+        return select_item(item_key=self.key, fields="description_singular")[0]
+
+
+class Location(Master):
+    def __init__(self, description: str):
+        """
+        Initialize a Location instance. If the location does not exist in the database,
+        it creates a new entry. If it exists, it updates the entry if necessary.
+        """
+        super().__init__(description)
+        if not self.exists:  # if location does not exist, create a new entry
+            self.create_new()
+        else:  # if location exists, update the entry if necessary
+            self.id = self._get_location_id()  # get the location ID from the database
+            db_description = (
+                self._get_db_description()
+            )  # get the location description from the database
+            if (
+                self.singular != db_description
+            ):  # if the location description does not match the database description, update the database entry
+                self.update_existing()
+            else:
+                logging.info("Location exists and matches")
+
+    def __str__(self):
+        return f"{self.singular_title} (total inventory: {self.location_inventory})"
+
+    @property
+    def exists(self) -> bool:
+        """
+        Check if the location exists in the database.
+        """
+        result = select_location(location_key=self.key, fields="location_id")
+        return bool(result)
+
+    @property
+    def location_inventory(self) -> bool:
+        """
+        Total inventory for a location.
+        """
+        result = select_inventory(location_id=self.id, fields="quantity")
+        if result:
+            return sum(result[0])
+        else:
+            return 0
+
+    def create_new(self):
+        """
+        Create a new location in the database.
+        """
+        if not self.exists:
+            try:
+                insert_location(
+                    location_id=self.id,
+                    location_key=self.key,
+                    noun=self.noun,
+                    adjectives=" ".join(self.adjectives),
+                    description=self.singular,
+                )
+                logging.info("Location created successfully")
+            except sqlite3.Error as e:
+                logging.error(f"Error creating location: {e}")
+        else:
+            logging.info("Location already exists")
+
+    def update_existing(self):
+        """
+        Update an existing location in the database.
+        """
+        if self.exists:
+            try:
+                update_location(
+                    location_key=self.key,
+                    adjectives=" ".join(self.adjectives),
+                    description=self.singular,
+                )
+                logging.info("Location updated successfully")
+            except sqlite3.Error as e:
+                logging.error(f"Error updating location: {e}")
+        else:
+            logging.info("Location does not exist")
+
+    def select_existing(self):
+        """
+        Select an existing location from the database.
+        """
+        if self.exists:
+            try:
+                location_sql_row = select_location(location_key=self.key)
+                logging.info("Location selected successfully")
+                return location_sql_row
+            except sqlite3.Error as e:
+                logging.error(f"Error selecting location: {e}")
+        else:
+            logging.info("Location does not exist")
+
+    def delete_existing(self):
+        """
+        Delete an existing location from the database.
+        """
+        if self.exists:
+            try:
+                delete_location(location_key=self.key)
+                logging.info("Location deleted successfully")
+            except sqlite3.Error as e:
+                logging.error(f"Error deleting location: {e}")
+        else:
+            logging.info("Location does not exist")
+
+    def _get_location_id(self) -> str:
+        """
+        Retrieve the location ID from the database.
+        """
+        return select_location(location_key=self.key, fields="location_id")[0]
+
+    def _get_db_description(self) -> str:
+        """
+        Retrieve the location description from the database.
+        """
+        return select_location(location_key=self.key, fields="description")[0]
+
+
+class Inventory:
+    def __init__(self, location, item, quantity):
+        self.location = location
+        self.item = item
+        self.quantity = quantity
+        if not self.exists:
+            if self.quantity > 0:
+                self.new_quantity = self.quantity
+                self.id = uuid.uuid4()
+                self.create_new()
+            else:
+                logging.info(
+                    f"There are no {self.item.plural} in {self.location.description} to remove"
+                )
+                raise InventoryRemoveZeroError(
+                    f"There are no {self.item.plural} in {self.location.description} to remove"
+                )
+        else:
+            self.id = self._get_inventory_id()
+            db_quantity = self._get_db_quantity()
+            self.new_quantity = db_quantity + self.quantity
+            if self.new_quantity > 0:
+                self.update_existing()
+            elif self.new_quantity == 0:
+                self.delete_existing()
+                if not self.item.item_inventory:
+                    self.item.delete_existing()
+            else:  # new_quantity < 0
+                logging.info(
+                    f"There are not enough {self.item.plural} in {self.location.description} to remove"
+                )
+                raise InventoryRemoveExcessiveError(
+                    f"There are not enough {self.item.plural} in {self.location.description} to remove"
+                )
+
+    def __str__(self):
+        if self.new_quantity > 0:
+            return f"{self.new_quantity} {self.item.plural if self.quantity > 1 else self.item.singular} in {self.location.description}"
+        else:
+            return f"No {self.item.plural} in {self.location.description}"
+
+    @property
+    def exists(self) -> bool:
+        result = select_inventory(
+            location_id=self.location.id, item_id=self.item.id, fields="inventory_id"
+        )
+        return bool(result)
 
     def create_new(self):
         if not self.exists:
-            insert_item(
-                item_id=self.guid,
-                item_key=self.key,
-                noun=self.noun,
-                adjectives=" ".join(self.adjectives),
-                description=self.description,
-            )
+            try:
+                insert_inventory(
+                    inventory_id=self.id,
+                    location_id=self.location.id,
+                    item_id=self.item.id,
+                    quantity=self.quantity,
+                )
+                logging.info("Inventory created successfully")
+            except sqlite3.Error as e:
+                logging.error(f"Error creating inventory: {e}")
         else:
-            print("Item already exists")
+            logging.info("Inventory already exists")
+
+    def update_existing(self):
+        if self.exists:
+            try:
+                update_inventory(
+                    location_id=self.location.id,
+                    item_id=self.item.id,
+                    quantity=self.new_quantity,
+                )
+                logging.info("Inventory updated successfully")
+            except sqlite3.Error as e:
+                logging.error(f"Error updating inventory: {e}")
+        else:
+            logging.info("Inventory does not exist")
+
+    def delete_existing(self):
+        if self.exists:
+            try:
+                delete_inventory(inventory_id=self.id)
+                logging.info("Inventory deleted successfully")
+            except sqlite3.Error as e:
+                logging.error(f"Error deleting inventory: {e}")
+        else:
+            logging.info("Inventory does not exist")
+
+    def _get_inventory_id(self) -> str:
+        return select_inventory(
+            location_id=self.location.id, item_id=self.item.id, fields="inventory_id"
+        )[0]
+
+    def _get_db_quantity(self) -> int:
+        return select_inventory(
+            location_id=self.location.id, item_id=self.item.id, fields="quantity"
+        )[0]
 
 
 def main():
-    item = Item("Red Big Chair")
-    print(item.key)
-    print(item.singular)
-    print(item.plural)
-    print(item.singularCaps)
-    print(item.pluralCaps)
-    print(item.singularTitle)
-    print(item.pluralTitle)
-    print(item.guid)
-    print(item.exists)
-    item.create_new()
-    print(item.exists)
+    item = Item("red apple")
+    print(item)
+    location = Location("fruit bowl")
+    print(location)
+    inventory = Inventory(location, item, -11)
+    print(inventory)
 
 
 if __name__ == "__main__":
