@@ -86,7 +86,7 @@ def update_item(item_key, adjectives, description_singular, description_plural):
 
 
 def update_location(location_key, adjectives, description):
-    sql = f"UPDATE location_sql SET adjectives = '{adjectives}', description = '{description}', WHERE location_key = '{location_key}'"
+    sql = f"UPDATE location_sql SET adjectives = '{adjectives}', description = '{description}' WHERE location_key = '{location_key}'"
     connection = sqlite3.connect("inventory.db")
     connection.execute(sql)
     connection.commit()

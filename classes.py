@@ -1,35 +1,21 @@
 import sqlite3
+import collections
 from sql_inventory import *
 import uuid
 from inflex import Noun
 import logging
 
+from errors import (
+    MasterGKError,
+    MasterGPOSError,
+    ItemDeleteHasInventoryError,
+    LocationDeleteHasInventoryError,
+    InventoryRemoveZeroError,
+    InventoryRemoveExcessiveError,
+)
+
 logger = logging.getLogger(__name__)
 logging.basicConfig(filename="event.log", encoding="utf-8", level=logging.INFO)
-
-
-class MasterGPOSError(Exception):
-    pass
-
-
-class MasterGKError(Exception):
-    pass
-
-
-class InventoryRemoveZeroError(Exception):
-    pass
-
-
-class InventoryRemoveExcessiveError(Exception):
-    pass
-
-
-class ItemDeleteHasInventoryError(Exception):
-    pass
-
-
-class LocationDeleteHasInventoryError(Exception):
-    pass
 
 
 class Bcolors:
@@ -74,10 +60,12 @@ class Master:
             self.description, speech_part="adjectives"
         )
         self.key: str = Master.get_key(self.adjectives, self.noun)
-        self.plural = " ".join(self.adjectives) + " " + Noun(self.noun).plural().strip()
-        self.singular = (
-            " ".join(self.adjectives) + " " + Noun(self.noun).singular().strip()
-        )
+        self.plural = str(
+            " ".join(self.adjectives) + " " + Noun(self.noun).plural()
+        ).strip()
+        self.singular = str(
+            " ".join(self.adjectives) + " " + Noun(self.noun).singular()
+        ).strip()
         self.plural_caps = self.plural.capitalize()
         self.singular_caps = self.singular.capitalize()
         self.plural_title = self.plural.title()
@@ -138,6 +126,9 @@ class Item(Master):
 
     def __str__(self):
         return f"{self.singular_title} (total inventory: {self.item_inventory})"
+
+    def show_inventory(self):
+        print("showing item inventory")
 
     @property
     def exists(self) -> bool:
@@ -262,6 +253,9 @@ class Location(Master):
 
     def __str__(self):
         return f"{self.singular_title} (total inventory: {self.location_inventory})"
+
+    def show_inventory(self):
+        print("showing location inventory")
 
     @property
     def exists(self) -> bool:
@@ -404,6 +398,10 @@ class Inventory:
         else:
             return f"No {self.item.plural} in {self.location.description}"
 
+    @staticmethod
+    def show_all(anchor: str = "item"):  # can be item or class
+        print(f"showing all {anchor} inventory")
+
     @property
     def exists(self) -> bool:
         result = select_inventory(
@@ -461,13 +459,136 @@ class Inventory:
         )[0]
 
 
+class Instruction:
+    def __init__(self, instruction: str = None):
+        self.instruction = instruction
+        self.item = self.get_item()
+        self.locations = self.get_locations()
+
+    def action_instruction(self):
+        if self._command in ["add", "remove", "move"]:
+            for loc in self.locations:
+                Inventory(loc["location"], self.item, self.qty * loc["modifier"])
+        elif self._command == "show":
+            if self.item.exists:
+                self.item.show_inventory()
+            elif self.locations:
+                for loc in self.locations:
+                    loc["location"].show_inventory()
+            else:
+                logger.error("show failed")
+        elif self._command == "help":
+            print("help!")
+
+    def get_item(self):
+        match self._command:
+            case "add":
+                return Item(self._instruction_short.partition(" to ")[0].strip())
+            case "remove":
+                return Item(self._instruction_short.partition(" from ")[0].strip())
+            case "show":
+                return Item(self._instruction_short)
+            case "move":
+                return Item(self._instruction_short.partition(" from ")[0].strip())
+            case "help":
+                return None
+
+    def get_locations(self):
+        locations = list()
+        match self._command:
+            case "add":
+                locations.append(
+                    {
+                        "modifier": 1,
+                        "location": Location(
+                            self._instruction_short.partition(" to ")[2].strip()
+                        ),
+                    }
+                )
+            case "remove":
+                locations.append(
+                    {
+                        "modifier": -1,
+                        "location": Location(
+                            self._instruction_short.partition(" from ")[2].strip()
+                        ),
+                    }
+                )
+            case "show":
+                locations.append(
+                    {
+                        "modifier": 0,
+                        "location": Location(self._instruction_short.strip()),
+                    }
+                )
+            case "move":
+                sans_item = self._instruction_short.partition(" from ")[2].strip()
+                locations.append(
+                    {
+                        "modifier": -1,
+                        "location": Location(sans_item.partition(" to ")[0].strip()),
+                    }
+                )
+                locations.append(
+                    {
+                        "modifier": 1,
+                        "location": Location(sans_item.partition(" to ")[2].strip()),
+                    }
+                )
+            case "help":
+                locations = None
+        return locations
+
+    # @property
+    # def command(self):
+    #     return self._command
+
+    @property
+    def instruction(self):
+        return self._instruction
+
+    @instruction.setter
+    def instruction(self, instruction):
+        while True:
+            instruction = input("What would you like to do? ").strip().lower()
+            self._command = instruction.partition(" ")[0]
+            if self._command in ["add", "remove", "show", "move", "help"]:
+                self._instruction = instruction
+                self._instruction_short = instruction.partition(" ")[2].strip()
+                # check for a quanity
+                if self._command in ["add", "remove", "move"]:
+                    if self._instruction_short.partition(" ")[0].isnumeric():
+                        self.qty = int(
+                            self._instruction_short.partition(" ")[0].strip()
+                        )
+                        self._instruction_short = self._instruction_short.partition(
+                            " "
+                        )[2].strip()
+                    else:
+                        logger.info("Invalid quantity")
+                        print("Have you missed out the quantity? Please try again")
+                break
+            else:
+                logger.info(f"Invalid instruction: {instruction}")
+                print(
+                    "Your instruction needs to start with 'add', 'remove', 'show', 'move', or 'help' - please try again"
+                )
+                continue
+
+
 def main():
-    item = Item("red apple")
-    print(item)
-    location = Location("fruit bowl")
-    print(location)
-    inventory = Inventory(location, item, -11)
-    print(inventory)
+    # Item("lounge").delete_existing()
+    print(select_inventory())
+    instruction = Instruction()
+    # print(instruction.instruction)
+    # print(instruction._instruction_short)
+    # print(instruction.item)
+    # print(instruction.qty)
+    # for location in instruction.locations:
+    #     print(location["action"], location["location"])
+
+    instruction.action_instruction()
+    print(select_inventory())
 
 
 if __name__ == "__main__":

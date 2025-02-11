@@ -99,9 +99,7 @@ def get_part_of_speech(text: str):
 def get_command(instruction: str):
     try:
         valid_inputs = ["add", "remove", "show", "help"]
-        command = (
-            instruction.lower().strip().partition(" ")[0]
-        )  # 1st word is the command
+        command = instruction.partition(" ")[0]  # 1st word is the command
         if not command in valid_inputs:
             return None
         else:
