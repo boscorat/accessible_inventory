@@ -1,5 +1,10 @@
 from inflex import Noun
-from classes import Bcolors, Master, Item, Location  # Import the classes from the new file
+from classes_old import (
+    Bcolors,
+    Master,
+    Item,
+    Location,
+)  # Import the classes from the new file
 from functions import *  # Import all functions from the new file
 
 welcome = (
@@ -47,13 +52,21 @@ def main():
                 match result:
                     case 1:
                         if command == "add":
-                            print(f"{Bcolors.OK}Success! {str(quantity)} {item} added to {location}{Bcolors.END}")
+                            print(
+                                f"{Bcolors.OK}Success! {str(quantity)} {item} added to {location}{Bcolors.END}"
+                            )
                         else:
-                            print(f"{Bcolors.OK}Success! {str(quantity)} {item} removed from {location}{Bcolors.END}")
+                            print(
+                                f"{Bcolors.OK}Success! {str(quantity)} {item} removed from {location}{Bcolors.END}"
+                            )
                     case -1:
-                        print(f"{Bcolors.FAIL}Failure! there aren't {str(quantity)} {item}s in {location}{Bcolors.END}")
+                        print(
+                            f"{Bcolors.FAIL}Failure! there aren't {str(quantity)} {item}s in {location}{Bcolors.END}"
+                        )
                     case -2:
-                        print(f"{Bcolors.FAIL}Failure! there aren't any {item}s in {location}{Bcolors.END}")
+                        print(
+                            f"{Bcolors.FAIL}Failure! there aren't any {item}s in {location}{Bcolors.END}"
+                        )
         elif command in ["show"]:
             show_item = instruction["item"]
             show_location = instruction["location"]

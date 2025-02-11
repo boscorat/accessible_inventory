@@ -64,33 +64,6 @@ def get_description(key: str, inv_type: str, plural: bool = False):
     return desc[0]
 
 
-def inventory_update(cmd, qty, item, loc):
-    inv_key = item + "_" + loc
-    current_record = next(
-        (rec for rec in inventory_list if rec["key"] == inv_key), None
-    )
-    if cmd == "remove":
-        qty = qty * -1
-    if current_record:
-        new_qty = current_record["qty"] + qty
-        if new_qty < 0:
-            result = -1  # removal results in a negative inventory qty
-        else:
-            current_record["qty"] = current_record["qty"] + qty
-            if current_record["qty"] == 0:
-                inventory_list.remove(current_record)
-            result = 1  # removal or addition succeeds
-    else:
-        if cmd == "remove":
-            result = -2  # there are none to remove
-        else:
-            inventory_list.append(
-                {"key": inv_key, "item_key": item, "location_key": loc, "qty": qty}
-            )
-            result = 1  # addition succeeds
-    return result
-
-
 def get_instruction():
     while True:
         cmd_input = str(input("\nWhat is your instruction? ")).strip()
@@ -102,26 +75,6 @@ def get_instruction():
         print(
             f"{Bcolors.FAIL}That is not a valid instruction - please try again or type 'help'{Bcolors.END}"
         )
-
-
-# def get_key(*args):
-#     word_list = []
-#     for arg in args:
-#         if type(arg) == list:
-#             for word in arg:
-#                 word_list.append(str(word).strip().lower())
-#         else:
-#             words = list(arg.lower().split(" "))
-#             word_list = word_list + words
-#     word_list.sort()
-#     if word_list:
-#         key = "_".join(word_list)
-#         if len(key) > 0:
-#             return key
-#         else:
-#             raise ValueError(f"{Bcolors.FAIL}That is not a valid instruction - please try again or type 'help'{Bcolors.END}")
-#     else:
-#         raise ValueError(inv_help)
 
 
 def get_part_of_speech(text: str):
