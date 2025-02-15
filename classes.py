@@ -1,18 +1,18 @@
-import sqlite3
-import collections
-from sql_inventory import *
-import uuid
-from inflex import Noun
 import logging
+import sqlite3
+import uuid
+
+from inflex import Noun
 
 from errors import (
-    MasterGKError,
-    MasterGPOSError,
+    InventoryRemoveExcessiveError,
+    InventoryRemoveZeroError,
     ItemDeleteHasInventoryError,
     LocationDeleteHasInventoryError,
-    InventoryRemoveZeroError,
-    InventoryRemoveExcessiveError,
+    MasterGKError,
+    MasterGPOSError,
 )
+from sql_inventory import *
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(filename="event.log", encoding="utf-8", level=logging.INFO)
@@ -71,6 +71,18 @@ class Master:
         self.plural_title = self.plural.title()
         self.singular_title = self.singular.title()
         self.id = uuid.uuid4()
+
+    @property
+    def description(self):
+        return self._description
+
+    @property
+    def noun(self):
+        return self._noun
+
+    @property
+    def adjectives(self):
+        return self._adjectives
 
     @classmethod
     def get_key(cls, adjectives, noun) -> str:
