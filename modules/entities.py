@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 def configure_logging():
-    logging.basicConfig(filename="event.log", encoding="utf-8", level=logging.INFO)
+    logging.basicConfig(filename="event.log", level=logging.INFO)
 
 
 configure_logging()
@@ -33,7 +33,7 @@ class Entity:
         self._initialize_parts_of_speech()
         self._initialize_forms()
         self._database_update()
-        self._exists = self.exists  # store the result of the exists check directly
+        self._exists = self.exists  # store the result of the exists check
 
     def __str__(self) -> str:
         return f"{self.singular_title} (total inventory: {self.inventory})"
@@ -80,7 +80,7 @@ class Entity:
 
     @property
     def exists(self) -> bool:
-        """-> None
+        """-> bool
         Check if the item exists in the database.
 
         Returns:
@@ -190,9 +190,16 @@ class Entity:
 
     def get_db_id(self) -> str | None:
         if self.entity_type == "item":
-            return select_item(item_key=self.key, fields="item_id")[0]
+            result = select_item(item_key=self.key, fields="item_id")
         elif self.entity_type == "location":
-            return select_location(location_key=self.key, fields="location_id")[0]
+            result = select_location(location_key=self.key, fields="location_id")
+        else:
+            result = None
+
+        if result:
+            return result[0]
+        else:
+            return None
 
     def get_db_description(self) -> str | None:
         """
@@ -287,8 +294,8 @@ class Entity:
             return [word for word in words if word != noun]
 
 
-# item = Entity(description="a lovely piglet", entity_type="item")
-# print(item)
-# print(select_item(item.key))
-# print(item.get_db_id())
-# print(item.exists)
+item = Entity(description="a lovely piglet", entity_type="item")
+print(item)
+print(select_item(item.key))
+print(item.get_db_id())
+print(item.exists)

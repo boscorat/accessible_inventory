@@ -2,8 +2,6 @@ import logging
 import sqlite3
 import uuid
 
-from inflex import Noun
-
 from errors import (
     InventoryRemoveExcessiveError,
     InventoryRemoveZeroError,
@@ -12,7 +10,9 @@ from errors import (
     MasterGKError,
     MasterGPOSError,
 )
-from sql_inventory import *
+from inflex import Noun
+
+from modules.sql_inventory import *
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(filename="event.log", encoding="utf-8", level=logging.INFO)
